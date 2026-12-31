@@ -6,7 +6,7 @@ you need your own linux copy of [juice galaxy](https://store.steampowered.com/ap
 
 `recover.sh` takes your game folder. it puts the project in `work/project` and converts it for the web
 
-`build.sh` makes `build/web` and `build/web-lite`, which is the same game without sound and less than half the size
+`build.sh` makes `build/web` and `build/web-lite`, which is the same game without sound and less than half the size. it also makes each one as a single html file, `build/juice-galaxy.html` and `build/juice-galaxy-lite.html`
 
 ```bash
 bash scripts/recover.sh "/path/to/Juice Galaxy"
@@ -20,12 +20,6 @@ when the game updates, run both again. save your changes as a patch first (see b
 if the build hangs, run `bash scripts/fix-unity-hang.sh` and build again
 
 needs `curl tar xz unzip node jq git dpkg-deb`
-
-## single-file build
-
-```bash
-node scripts/single-file.mjs build/web build/juice-galaxy.html
-```
 
 ## changes
 

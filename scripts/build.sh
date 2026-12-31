@@ -45,5 +45,7 @@ mkdir -p "$root/build"
 rm -rf "$root/build/web" "$root/build/web-lite"
 mv "$out" "$lite" "$root/build"
 rmdir "$new"
-du -sh "$root/build/web" "$root/build/web-lite"
+node "$root/scripts/single-file.mjs" "$root/build/web" "$root/build/juice-galaxy.html"
+node "$root/scripts/single-file.mjs" "$root/build/web-lite" "$root/build/juice-galaxy-lite.html"
+du -sh "$root/build"/*
 echo "try it: npx http-server -a 127.0.0.1 -p 8000 '$root/build/web'"
