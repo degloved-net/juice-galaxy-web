@@ -1,10 +1,12 @@
 ## juice galaxy web port
 
+![](screenshot.png)
+
 you need your own linux copy of [juice galaxy](https://store.steampowered.com/app/1708150/) and [unity](https://unity.com/releases/editor/archive) 2021.3.45f2 with webgl build support
 
 `recover.sh` takes your game folder. it puts the project in `work/project` and converts it for the web
 
-`build.sh` makes `build/web`
+`build.sh` makes `build/web` and `build/web-lite`, which is the same game without sound and less than half the size
 
 ```bash
 bash scripts/recover.sh "/path/to/Juice Galaxy"
@@ -24,7 +26,6 @@ needs `curl tar xz unzip node jq git dpkg-deb`
 ```bash
 node scripts/single-file.mjs build/web build/juice-galaxy.html
 ```
-
 
 ## changes
 

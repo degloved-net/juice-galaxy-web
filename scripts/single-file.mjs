@@ -26,10 +26,45 @@ function shim(files) {
         return base && Object.hasOwn(files, name) ? files[name] : undefined;
     }
 
+    const realFetch = window.fetch, garbled = document.characterSet !== 'windows-1252';
+
     window.embedded = (name, shift) => {
         const script = document.currentScript, node = script.previousSibling, text = node.textContent;
         node.remove();
         script.remove();
+        if (!garbled) {
+            add(name, shift, text);
+        } else if (!window.rereading) {
+            window.rereading = true;
+            window.stop();
+            reread().catch(console.error).then(check);
+        }
+    };
+
+    async function reread() {
+        const response = await realFetch(location.href), reader = response.body.getReader(), decoder = new TextDecoder('windows-1252');
+        const piece = /<script type="text\/plain">([^<]*)<\/script><script>embedded\("([^"]+)", (\d+)\)<\/script>\n/y;
+        let text = '', found = false;
+        for (let part = await reader.read(); !part.done; part = await reader.read()) {
+            text += decoder.decode(part.value, {stream: true});
+            if (!found) {
+                const start = text.indexOf('<div hidden>\n<script type="text/plain">');
+                if (start < 0) continue;
+                text = text.slice(start + 13);
+                found = true;
+            }
+            if (!text.includes('</script>\n')) continue;
+            let used = 0;
+            piece.lastIndex = 0;
+            for (let m = piece.exec(text); m; m = piece.exec(text)) {
+                add(m[2], Number(m[3]), m[1]);
+                used = piece.lastIndex;
+            }
+            text = text.slice(used);
+        }
+    }
+
+    function add(name, shift, text) {
         const file = files[name], length = text.length;
         let out = new Uint8Array(length), n = 0;
         for (let i = 0; i < length; i++) {
@@ -45,9 +80,8 @@ function shim(files) {
         if (file.parts?.length) file.blob = new Blob(file.parts, {type: file.type});
         file.parts = null;
         if (file.stream) file.stream.close();
-    };
+    }
 
-    const realFetch = window.fetch;
     window.fetch = function (request, init) {
         const file = find(request && request.url || request);
         if (!file) return realFetch.call(this, request, init);
@@ -89,11 +123,15 @@ function shim(files) {
         }
     });
 
-    document.addEventListener('DOMContentLoaded', () => {
+    function check() {
         if (Object.values(files).every(file => file.read >= file.size)) return;
         const message = 'This file is incomplete. Copy or download it again.';
         alert(message);
         window.fail?.(message);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!garbled) check();
     });
 }
 

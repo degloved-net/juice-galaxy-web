@@ -29,16 +29,20 @@ mergeInto(LibraryManager.library, {
 			var ctx = WEBAudio.audioContext;
 			if (jgAudio.bus) return;
 			function gain(value) { var g = ctx.createGain(); g.gain.value = value; return g; }
+			var speakers = gain(gameFiles.silent ? 0 : 1);
+			speakers.connect(ctx.destination);
 			function mono() { var g = gain(1); g.channelCount = 1; g.channelCountMode = 'explicit'; return g; }
 			function reverb(name, input) {
-				var level = gain(0), convolver = ctx.createConvolver();
+				var level = gain(0);
+				if (gameFiles.silent) return level;
+				var convolver = ctx.createConvolver();
 				convolver.normalize = false;
 				fetch('reverb/' + name + '.flac').then(function (r) { return r.arrayBuffer(); })
 					.then(function (data) { return ctx.decodeAudioData(data); })
 					.then(function (buffer) { convolver.buffer = buffer; })
 					.catch(function (error) { console.error('Could not load reverb ' + name, error); });
 				var fixed = gain(jgAudio.REVERBS[name]);
-				input.connect(level); level.connect(convolver); convolver.connect(fixed); fixed.connect(ctx.destination);
+				input.connect(level); level.connect(convolver); convolver.connect(fixed); fixed.connect(speakers);
 				return level;
 			}
 			function lowPass(q) {
@@ -47,10 +51,10 @@ mergeInto(LibraryManager.library, {
 				return f;
 			}
 			var bus = jgAudio.bus = { listener: gain(1), plain: gain(1), filtered: gain(0), direct: gain(1), send: mono(), listenerMono: mono() };
-			bus.direct.connect(ctx.destination);
-			bus.listener.connect(bus.plain); bus.plain.connect(ctx.destination);
+			bus.direct.connect(speakers);
+			bus.listener.connect(bus.plain); bus.plain.connect(speakers);
 			bus.lowA = lowPass(0.5411961); bus.lowB = lowPass(1.3065630);
-			bus.listener.connect(bus.lowA); bus.lowA.connect(bus.lowB); bus.lowB.connect(bus.filtered); bus.filtered.connect(ctx.destination);
+			bus.listener.connect(bus.lowA); bus.lowA.connect(bus.lowB); bus.lowB.connect(bus.filtered); bus.filtered.connect(speakers);
 			bus.listener.connect(bus.listenerMono);
 			bus.zone = reverb('zone', bus.send);
 			bus.bath = reverb('bath', bus.send);
@@ -366,6 +370,7 @@ mergeInto(LibraryManager.library, {
 		open: function (data) {
 			var clip, ctx = WEBAudio.audioContext;
 			try { clip = jgLong.parse(new Uint8Array(data)); } catch (e) { }
+			if (clip && gameFiles.silent) return jgLong.silence(clip);
 			if (!clip || clip.sizes.length < jgLong.FRAMES || (ctx.sampleRate !== 48000 && ctx.sampleRate !== clip.rate)) return null;
 			var scale = ctx.sampleRate / clip.rate;
 			clip.load = jgLong.source(data);
@@ -381,6 +386,26 @@ mergeInto(LibraryManager.library, {
 				clip.load = null;
 				jgLong.cached.filter(function (p) { return p.clip === clip; }).forEach(jgLong.evict);
 			};
+			return clip;
+		},
+
+		silence: function (clip) {
+			var ctx = WEBAudio.audioContext, RATE = 8000, scale = ctx.sampleRate / clip.rate;
+			clip.duration = clip.samples / clip.rate;
+			clip.step = jgLong.FRAMES * 1024 / clip.rate;
+			var long = clip.duration > clip.step, buffer = ctx.createBuffer(1, Math.ceil(RATE * (long ? clip.step + 1 : clip.duration)), RATE);
+			if (long) {
+				clip.pieces = new Array(Math.ceil(clip.duration / clip.step));
+				clip.silent = buffer;
+				clip.url = 'pieces';
+			} else {
+				clip.buffer = buffer;
+			}
+			clip.getLength = function () { return Math.round(clip.samples * scale); };
+			clip.getFrequency = function () { return ctx.sampleRate; };
+			clip.getNumberOfChannels = function () { return clip.channels; };
+			clip.getData = function () { return 0; };
+			clip.release = function () { };
 			return clip;
 		},
 
@@ -432,6 +457,7 @@ mergeInto(LibraryManager.library, {
 		},
 
 		piece: function (clip, index, ready) {
+			if (clip.silent) return { pcm: clip.silent, reversed: clip.silent, from: index * clip.step };
 			var piece = clip.pieces[index];
 			if (!piece) {
 				piece = clip.pieces[index] = { clip: clip, index: index, waiting: [] };

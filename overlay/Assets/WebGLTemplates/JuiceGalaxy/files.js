@@ -158,6 +158,7 @@ var gameFiles = (function () {
 	}
 
 	return {
+		silent: !!manifest.silent,
 		progress: progress,
 		read: read,
 		load: load,
