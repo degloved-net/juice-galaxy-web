@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{{ PRODUCT_NAME }}}</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+#game { display: block; width: 100%; height: 100%; outline: none; }
+#overlay { position: fixed; inset: 0; background: #240324; color: #fff; pointer-events: none; transition: opacity .5s; }
+#overlay.done { opacity: 0; }
+#art { width: 100%; height: 100%; object-fit: cover; }
+#loading { position: absolute; inset: auto 0 0; padding: 10vh 5vw 5vh; background: linear-gradient(transparent, #240324e6 55%, #240324);
+	font: 600 clamp(14px, 1.4vw, 24px) system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #1a061a; }
+#logo { display: block; width: clamp(200px, 30vw, 560px); margin-bottom: 2vh; }
+#progress { display: flex; flex-wrap: wrap; gap: .2em 1em; justify-content: space-between; align-items: baseline; }
+#details { font-weight: 500; color: #e8d5e8; }
+#bar { margin-top: .55em; height: 6px; background: #ffffff30; overflow: hidden; }
+#bar div { height: 100%; width: 0; background: #84ff00; transition: width .18s; }
+#bar.pending div { width: 25%; transition: none; animation: pending 1.5s ease-in-out infinite; }
+@keyframes pending { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+@media (prefers-reduced-motion: reduce) { #bar.pending div { animation: none; } #overlay { transition: none; } }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="-1"></canvas>
+<div id="overlay">
+	<img id="art" src="loading/art.jpg" alt="" onerror="this.hidden = true">
+	<div id="loading">
+		<img id="logo" src="loading/logo.png" alt="" onerror="this.hidden = true">
+		<div id="progress"><span id="status" role="status">Loading {{{ PRODUCT_NAME }}}…</span><span id="details"></span></div>
+		<div id="bar" class="pending"><div></div></div>
+	</div>
+</div>
+<script src="files.js"></script>
+<script src="Build/{{{ LOADER_FILENAME }}}"></script>
+<script>
+window.addEventListener('unhandledrejection', function (event) {
+	if (event.reason instanceof DOMException && ['AbortError', 'NotAllowedError', 'WrongDocumentError'].includes(event.reason.name)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+	}
+});
+
+var $ = function (id) { return document.getElementById(id); };
+var startedAt = performance.now(), samples = [], failed = false;
+
+function status(text, details, percent) {
+	if ($('status').textContent !== text) $('status').textContent = text;
+	$('details').textContent = details;
+	$('bar').classList.toggle('pending', percent === null);
+	$('bar').firstElementChild.style.width = percent === null ? '' : percent + '%';
+}
+
+function updateLoading() {
+	var now = performance.now(), loaded = gameFiles.progress.loaded, total = gameFiles.progress.total;
+	samples.push([now, loaded]);
+	while (samples.length > 1 && samples[1][0] < now - 3000) samples.shift();
+	var speed = (loaded - samples[0][1]) / Math.max(500, now - samples[0][0]) / 1000;
+	var elapsed = Math.floor((now - startedAt) / 1000);
+	var time = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0') + ' elapsed';
+	if (loaded >= total) { status('Starting the game', time, null); return; }
+	var details = [];
+	if (loaded) details.push((loaded / 1e6).toFixed(1) + ' of ' + (total / 1e6).toFixed(1) + ' MB');
+	if (now - startedAt > 30000 && samples.length > 1 && !speed) details.push('waiting for the server');
+	if (speed > 0) details.push(speed.toFixed(1) + ' MB/s');
+	details.push(time);
+	status(loaded ? 'Downloading game files' : 'Loading {{{ PRODUCT_NAME }}}…', details.join('  ·  '), total ? 100 * loaded / total : null);
+}
+var timer = setInterval(updateLoading, 250);
+
+function fail(error) {
+	if (failed) return;
+	failed = true;
+	clearInterval(timer);
+	status('Could not start the game: ' + String(error && error.message || error).split('\n')[0], 'Reload the page to try again', 0);
+}
+if (!window.gameFiles) { fail('files.js is missing'); throw new Error('files.js is missing'); }
+gameFiles.all.catch(fail);
+
+var gl = document.createElement('canvas').getContext('webgl2'), gpu = gl && gl.getExtension('WEBGL_debug_renderer_info');
+window.weakDevice = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 2
+	|| !!gpu && /Mali|Adreno|PowerVR|HD Graphics [56]0\d|JSL/.test(gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL));
+if (gl) gl.getExtension('WEBGL_lose_context').loseContext();
+
+var module = gameFiles.wasm.then(function (response) { return WebAssembly.compileStreaming(response); });
+var noData = new Blob(['UnityWebData1.0\0', new Uint32Array([20])]);
+
+Promise.all([gameFiles.code, module]).then(function (ready) {
+	return createUnityInstance($('game'), {
+		dataUrl: URL.createObjectURL(noData),
+		frameworkUrl: URL.createObjectURL(ready[0]),
+		instantiateWasm: function (imports, done) {
+			WebAssembly.instantiate(ready[1], imports).then(function (instance) { done(instance, ready[1]); }).catch(fail);
+			return {};
+		},
+		devicePixelRatio: weakDevice ? Math.min(1, devicePixelRatio) : 0,
+		streamingAssetsUrl: 'StreamingAssets',
+		companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+		productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+		productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}}
+	});
+}).then(function (instance) {
+	window.unityInstance = instance;
+	clearInterval(timer);
+	$('overlay').classList.add('done');
+	setTimeout(function () { $('overlay').hidden = true; }, 600);
+	$('game').focus();
+}).catch(fail);
+</script>
+</body>
+</html>
