@@ -43,6 +43,14 @@ window.addEventListener('unhandledrejection', function (event) {
 	}
 });
 
+var canvas = document.getElementById('game'), lockPointer = canvas.requestPointerLock;
+if (lockPointer) canvas.requestPointerLock = function () {
+	return Promise.resolve(lockPointer.call(canvas, { unadjustedMovement: true })).catch(function (error) {
+		if (error.name !== 'NotSupportedError') throw error;
+		return lockPointer.call(canvas);
+	});
+};
+
 var $ = function (id) { return document.getElementById(id); };
 var startedAt = performance.now(), samples = [], failed = false;
 
